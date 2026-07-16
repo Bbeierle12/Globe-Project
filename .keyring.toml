@@ -1,0 +1,7 @@
+env_file = ".env"
+
+[keys.google-maps]
+env_var = "VITE_GOOGLE_MAPS_API_KEY"
+
+[keys.cesium-ion]
+env_var = "VITE_CESIUM_ION_TOKEN"
