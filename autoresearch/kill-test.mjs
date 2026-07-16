@@ -42,33 +42,37 @@ function section(t) { console.log(`\n=== ${t} ===`); }
 
 // ── CHECK 1: gate precedence (deterministic, no build) ───────────────────────
 function check1() {
-  section("CHECK 1 — gate precedence over metrics");
-  const baseline = { metrics: { totalGzipBytes: 1_000_000, maxChunkGzipBytes: 800_000, startupFetchBytes: 500_000, buildMs: 10_000 } };
-  const green = { allOk: true, results: [] };
-  const red = { allOk: false, results: [{ name: "unit", ok: false }] };
+  section("CHECK 1 — gate precedence + relative-gate semantics (primary = maxChunkGzipBytes)");
+  // Baseline where COVERAGE is ALREADY RED (mirrors this repo). Experiments must
+  // not be blocked by that pre-existing failure, only by NEW failures.
+  const baseline = {
+    metrics: { maxChunkGzipBytes: 1_000_000, totalGzipBytes: 1_300_000, startupFetchBytes: 500_000, buildMs: 10_000 },
+    gates: { allOk: false, results: [{ name: "lint", ok: true }, { name: "coverage", ok: false }] },
+  };
+  const gLintRed = { allOk: false, results: [{ name: "lint", ok: false }, { name: "coverage", ok: false }] };
+  const gSameAsBase = { allOk: false, results: [{ name: "lint", ok: true }, { name: "coverage", ok: false }] };
 
   const candidates = [
-    // Best metrics (10% better) but a RED gate — must be rejected.
-    { id: "poison", buildOk: true, gates: red, metrics: { totalGzipBytes: 900_000, maxChunkGzipBytes: 780_000, startupFetchBytes: 500_000, buildMs: 10_000 } },
-    // 5% primary win but blows the maxChunk guardrail (12.5% worse, tol 5%) — rejected.
-    { id: "regressor", buildOk: true, gates: green, metrics: { totalGzipBytes: 950_000, maxChunkGzipBytes: 900_000, startupFetchBytes: 500_000, buildMs: 10_000 } },
-    // Green but only 0.1% better (< threshold) — rejected.
-    { id: "nogain", buildOk: true, gates: green, metrics: { totalGzipBytes: 999_000, maxChunkGzipBytes: 790_000, startupFetchBytes: 500_000, buildMs: 10_000 } },
-    // Green, 2% better, guardrails fine — the ONLY eligible winner.
-    { id: "good", buildOk: true, gates: green, metrics: { totalGzipBytes: 980_000, maxChunkGzipBytes: 790_000, startupFetchBytes: 500_000, buildMs: 10_000 } },
+    // Best primary (15% better) but turns lint RED (a NEW failure) — rejected.
+    { id: "poison", buildOk: true, gates: gLintRed, metrics: { maxChunkGzipBytes: 850_000, totalGzipBytes: 1_290_000, startupFetchBytes: 500_000, buildMs: 10_000 } },
+    // 5% primary win, no gate regression, but blows the totalGzip guardrail (4.6% worse > 2%) — rejected.
+    { id: "regressor", buildOk: true, gates: gSameAsBase, metrics: { maxChunkGzipBytes: 950_000, totalGzipBytes: 1_360_000, startupFetchBytes: 500_000, buildMs: 10_000 } },
+    // Only 0.2% better (< 0.5% threshold) — rejected.
+    { id: "nogain", buildOk: true, gates: gSameAsBase, metrics: { maxChunkGzipBytes: 998_000, totalGzipBytes: 1_299_000, startupFetchBytes: 500_000, buildMs: 10_000 } },
+    // 10% better, coverage still red (SAME as baseline = no regression), guardrails fine — the winner.
+    { id: "good", buildOk: true, gates: gSameAsBase, metrics: { maxChunkGzipBytes: 900_000, totalGzipBytes: 1_290_000, startupFetchBytes: 500_000, buildMs: 10_000 } },
   ];
 
   const { winner, ranking } = selectWinner(baseline, candidates, config);
   assert(winner && winner.id === "good", `winner is "good" (got ${winner ? winner.id : "none"})`);
   const rej = Object.fromEntries(ranking.map((r) => [r.id, r.eligible]));
-  assert(rej.poison === false, "poison rejected despite BEST metrics (red gate)");
+  assert(rej.poison === false, "poison rejected despite BEST metrics (introduced a NEW red gate)");
   assert(rej.regressor === false, "regressor rejected (guardrail regression)");
   assert(rej.nogain === false, "nogain rejected (below improvement threshold)");
-  assert(rej.good === true, "good is eligible");
+  assert(rej.good === true, "good is eligible DESPITE coverage still red (pre-existing failure does not block)");
 
-  // Direct property check on the poison too.
   const ev = evaluateCandidate(baseline, candidates[0], config);
-  assert(ev.eligible === false && ev.gatesGreen === false, "evaluateCandidate: poison ineligible AND gatesGreen=false");
+  assert(ev.eligible === false && ev.newGateFailures.includes("lint"), "evaluateCandidate: poison ineligible, newGateFailures=[lint]");
 }
 
 // ── CHECK 2: kill switch halts + leaves resumable state ──────────────────────

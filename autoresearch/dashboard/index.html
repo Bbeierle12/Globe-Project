@@ -164,7 +164,7 @@ function render(s) {
     const rank = (s.promotion && s.promotion.ranking) || [];
     const rankById = Object.fromEntries(rank.map(r => [r.id, r]));
     const t = el("table");
-    t.innerHTML = "<thead><tr><th>Experiment</th><th class='num'>Δ total gzip</th><th class='num'>Δ max chunk</th><th>Build</th><th>Gates</th><th>Eligible</th></tr></thead>";
+    t.innerHTML = "<thead><tr><th>Experiment</th><th class='num'>Δ max chunk (primary)</th><th class='num'>Δ total gzip</th><th>Build</th><th>Gates (vs base)</th><th>Eligible</th></tr></thead>";
     const tb = el("tbody");
     for (const e of exps) {
       const r = el("tr");
@@ -173,12 +173,20 @@ function render(s) {
       const dTotal = bm && e.metrics ? pct(bm.totalGzipBytes, e.metrics.totalGzipBytes) : null;
       const dChunk = bm && e.metrics ? pct(bm.maxChunkGzipBytes, e.metrics.maxChunkGzipBytes) : null;
       const g = e.gates;
-      const eligible = rankById[e.id] ? rankById[e.id].eligible : null;
+      const rr = rankById[e.id];
+      const eligible = rr ? rr.eligible : null;
+      let gateCell = "—";
+      if (g) {
+        if (rr && rr.newGateFailures && rr.newGateFailures.length)
+          gateCell = '<span class="pill red">regressed: ' + rr.newGateFailures.join(",") + '</span>';
+        else if (g.allOk) gateCell = '<span class="pill green">green</span>';
+        else gateCell = '<span class="pill green">no regress</span> <span class="muted" style="font-size:11px">(base already red)</span>';
+      }
       r.appendChild(el("td", null, "<code>" + e.id + "</code>" + (win ? ' <span class="pill green">WINNER</span>' : "")));
-      r.appendChild(el("td", "num " + (dTotal>0?"good":dTotal<0?"bad":""), dTotal==null?"—":(dTotal>0?"+":"")+dTotal.toFixed(2)+"%"));
       r.appendChild(el("td", "num " + (dChunk>0?"good":dChunk<0?"bad":""), dChunk==null?"—":(dChunk>0?"+":"")+dChunk.toFixed(2)+"%"));
+      r.appendChild(el("td", "num " + (dTotal>0?"good":dTotal<0?"bad":""), dTotal==null?"—":(dTotal>0?"+":"")+dTotal.toFixed(2)+"%"));
       r.appendChild(el("td", null, e.buildOk==null?"—":e.buildOk?'<span class="pill green">ok</span>':'<span class="pill red">fail</span>'));
-      r.appendChild(el("td", null, !g?"—":g.allOk?'<span class="pill green">green</span>':'<span class="pill red">red</span>'));
+      r.appendChild(el("td", null, gateCell));
       r.appendChild(el("td", null, eligible==null?"—":eligible?'<span class="pill green">yes</span>':'<span class="pill red">no</span>'));
       tb.appendChild(r);
       if (rankById[e.id] && rankById[e.id].reasons && rankById[e.id].reasons.length) {

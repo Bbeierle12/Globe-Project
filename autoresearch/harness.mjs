@@ -76,8 +76,14 @@ async function phaseT0(status, config) {
     endPhase(status, "T0", status.baseline, "done");
     throw new Error("baseline build failed — cannot proceed:\n" + m.error);
   }
-  status.baseline = { sha: baseSha, branch: baseBranch, ok: true, metrics: m.metrics, chunks: m.chunks };
-  log.ok("T0", `baseline totalGzip=${m.metrics.totalGzipBytes}B maxChunk=${m.metrics.maxChunkGzipBytes}B startup=${m.metrics.startupFetchBytes}B build=${m.metrics.buildMs}ms`);
+  // Record baseline gate status too, so T4 can judge experiments RELATIVE to
+  // baseline (reject only NEW failures) instead of demanding absolute-green on a
+  // repo that may already have a red gate (e.g. coverage below threshold).
+  const gateNames = Object.keys(config.gates).filter((g) => g !== "build");
+  log.info("T0", `measuring baseline gates: ${gateNames.join(", ")}`);
+  const bg = await runGates(gateNames, ROOT, { timeoutMs: config.execution.experimentTimeoutMs });
+  status.baseline = { sha: baseSha, branch: baseBranch, ok: true, metrics: m.metrics, chunks: m.chunks, gates: bg };
+  log.ok("T0", `baseline maxChunk=${m.metrics.maxChunkGzipBytes}B total=${m.metrics.totalGzipBytes}B startup=${m.metrics.startupFetchBytes}B build=${m.metrics.buildMs}ms gatesAllGreen=${bg.allOk}`);
   endPhase(status, "T0", status.baseline, "done");
 }
 

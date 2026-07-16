@@ -3,11 +3,27 @@
 //
 // A candidate is eligible to win ONLY if ALL hold:
 //   1. its build succeeded,
-//   2. every required correctness gate is green,
+//   2. no correctness gate REGRESSED vs baseline (a gate already red on baseline
+//      may stay red — the loop optimizes an imperfect repo without being blocked
+//      by pre-existing failures — but no gate that was green may turn red),
 //   3. no guardrail metric regressed beyond its tolerance,
 //   4. the primary metric improved by at least config.promotion.minImprovementPct.
-// Metrics can never override a red gate (property proven by the kill test).
+// Metrics can never override a NEW red gate (property proven by the kill test).
 import { improvementPct } from "./metrics.mjs";
+
+// True if the candidate introduced no new gate failure relative to baseline.
+// A gate green on baseline must stay green; a gate absent from baseline must pass.
+export function gatesNoRegression(baselineGates, candGates) {
+  if (!candGates || !candGates.results) return { ok: false, newFailures: ["<no gate results>"] };
+  const baseOk = {};
+  for (const g of (baselineGates && baselineGates.results) || []) baseOk[g.name] = g.ok;
+  const newFailures = [];
+  for (const g of candGates.results) {
+    const wasGreen = baseOk[g.name] !== false; // green on baseline, or a brand-new gate
+    if (wasGreen && !g.ok) newFailures.push(g.name);
+  }
+  return { ok: newFailures.length === 0, newFailures };
+}
 
 export function evaluateCandidate(baseline, cand, config) {
   const reasons = [];
@@ -17,8 +33,10 @@ export function evaluateCandidate(baseline, cand, config) {
   const buildOk = cand.buildOk !== false && cand.metrics != null;
   if (!buildOk) reasons.push("build failed");
 
-  const gatesGreen = !!(cand.gates && cand.gates.allOk);
-  if (!gatesGreen) reasons.push("one or more required gates failed");
+  const absGreen = !!(cand.gates && cand.gates.allOk);
+  const reg = gatesNoRegression(baseline.gates, cand.gates);
+  const gatesGreen = reg.ok; // "green" for eligibility == no regression vs baseline
+  if (!gatesGreen) reasons.push(`gate regression vs baseline: ${reg.newFailures.join(", ")}`);
 
   // Guardrails: reject if any guardrail metric regressed past tolerance.
   let guardrailOk = true;
@@ -54,7 +72,9 @@ export function evaluateCandidate(baseline, cand, config) {
     id: cand.id,
     eligible,
     buildOk,
-    gatesGreen,
+    gatesGreen, // relative to baseline (no new failures)
+    gatesGreenAbsolute: absGreen,
+    newGateFailures: reg.newFailures,
     guardrailOk,
     primaryImprovementPct,
     guardrailDetail,
@@ -76,6 +96,8 @@ export function selectWinner(baseline, candidates, config) {
         eligible: e.eligible,
         primaryImprovementPct: e.primaryImprovementPct,
         gatesGreen: e.gatesGreen,
+        gatesGreenAbsolute: e.gatesGreenAbsolute,
+        newGateFailures: e.newGateFailures,
         guardrailOk: e.guardrailOk,
         buildOk: e.buildOk,
         reasons: e.reasons,

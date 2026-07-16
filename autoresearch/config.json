@@ -3,25 +3,25 @@
   "objective": {
     "id": "cold-load-footprint",
     "title": "Minimize cold-load footprint",
-    "description": "Reduce the bytes a first-time visitor must download and parse before the globe is interactive. Primary lever: production JS+CSS bundle size (gzipped). Guardrails keep the largest chunk, startup data payload, and build time from regressing.",
-    "primaryMetric": "totalGzipBytes",
+    "description": "Reduce the bytes on the cold-load critical path before the globe is interactive. Primary lever: the LARGEST single gzipped chunk — chunks download in parallel, so the biggest one gates time-to-interactive, and it is also the cache-bust surface. Guardrails keep total bytes, startup data payload, and build time from regressing.",
+    "primaryMetric": "maxChunkGzipBytes",
     "direction": "minimize"
   },
   "metrics": {
-    "totalGzipBytes": {
-      "label": "Total bundle (gzip)",
+    "maxChunkGzipBytes": {
+      "label": "Largest chunk (gzip)",
       "unit": "bytes",
       "direction": "minimize",
       "role": "primary",
       "source": "build"
     },
-    "maxChunkGzipBytes": {
-      "label": "Largest chunk (gzip)",
+    "totalGzipBytes": {
+      "label": "Total bundle (gzip)",
       "unit": "bytes",
       "direction": "minimize",
       "role": "guardrail",
       "source": "build",
-      "regressionTolerancePct": 5.0
+      "regressionTolerancePct": 2.0
     },
     "startupFetchBytes": {
       "label": "Startup data payload",
