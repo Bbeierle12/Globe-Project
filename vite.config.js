@@ -7,6 +7,7 @@ var cesiumBaseUrl = "cesium";
 var cesiumSource = "node_modules/cesium/Build/Cesium";
 
 export default defineConfig({
+  build: { rollupOptions: { output: { manualChunks: { cesium: ["cesium"] } } } },
   plugins: [
     tailwindcss(),
     react(),
