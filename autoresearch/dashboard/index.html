@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Autoresearch · Globe-Project</title>
+<style>
+  :root {
+    --bg: #f7f8fa; --panel: #ffffff; --ink: #1a1d23; --muted: #6b7280;
+    --line: #e5e7eb; --accent: #2563eb; --good: #16a34a; --bad: #dc2626;
+    --warn: #d97706; --pending: #9ca3af; --chip: #eef2ff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0e1116; --panel: #161b22; --ink: #e6edf3; --muted: #8b949e;
+      --line: #262c34; --accent: #4f8cff; --good: #3fb950; --bad: #f85149;
+      --warn: #d29922; --pending: #6e7681; --chip: #1f2937;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--ink); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 24px 20px 64px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 28px 0 10px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .grid { display: grid; gap: 12px; }
+  .metrics { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .kpi .label { color: var(--muted); font-size: 12px; }
+  .kpi .val { font-size: 20px; font-weight: 600; margin-top: 2px; }
+  .phases { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .phase { border: 1px solid var(--line); border-radius: 8px; padding: 10px; text-align: center; background: var(--panel); }
+  .phase .p { font-weight: 700; font-size: 13px; }
+  .phase .t { font-size: 11px; color: var(--muted); margin-top: 2px; min-height: 26px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+  .s-done { background: var(--good); } .s-running { background: var(--accent); }
+  .s-pending { background: var(--pending); } .s-killed, .s-failed { background: var(--bad); }
+  .state-badge { font-size: 12px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; }
+  .good { color: var(--good); } .bad { color: var(--bad); } .muted { color: var(--muted); }
+  .pill { font-size: 11px; padding: 2px 7px; border-radius: 6px; background: var(--chip); color: var(--accent); }
+  .pill.red { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
+  .pill.green { background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); }
+  .win { border: 1px solid var(--good); background: color-mix(in srgb, var(--good) 8%, var(--panel)); }
+  code { background: var(--chip); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  .log { max-height: 220px; overflow: auto; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .log div { color: var(--muted); }
+  .reasons { color: var(--muted); font-size: 12px; }
+  footer { margin-top: 32px; color: var(--muted); font-size: 12px; }
+  .err { color: var(--bad); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Autoresearch loop <span class="sub" id="runid"></span></h1>
+      <div class="sub" id="objective"></div>
+    </div>
+    <div><span class="state-badge" id="state">loading…</span></div>
+  </header>
+
+  <div id="error"></div>
+
+  <h2>Phase progress</h2>
+  <div class="phases" id="phases"></div>
+
+  <h2>Objective &amp; baseline</h2>
+  <div class="panel"><div class="grid metrics" id="baseline"></div></div>
+
+  <h2>Experiment leaderboard</h2>
+  <div class="panel"><div id="leaderboard"></div></div>
+
+  <h2>Promotion decision</h2>
+  <div class="panel" id="promotion"></div>
+
+  <h2>Event log</h2>
+  <div class="panel log" id="log"></div>
+
+  <footer>
+    Reads <code>status.json</code> · auto-refreshes every 4s ·
+    written by <code>autoresearch/harness.mjs</code>. Serve with
+    <code>npm run autoresearch:dashboard</code>.
+  </footer>
+</div>
+
+<script>
+const PHASE_ORDER = ["T0","T1","T2","T3","T4"];
+const METRIC_LABELS = {
+  totalGzipBytes: "Total bundle (gzip)",
+  maxChunkGzipBytes: "Largest chunk (gzip)",
+  startupFetchBytes: "Startup payload",
+  buildMs: "Build time",
+};
+function fmt(id, v) {
+  if (v == null) return "—";
+  if (id === "buildMs") return (v/1000).toFixed(1) + "s";
+  if (v > 1024*1024) return (v/1048576).toFixed(2) + " MB";
+  if (v > 1024) return (v/1024).toFixed(1) + " KB";
+  return v + " B";
+}
+function pct(base, cur, minimize=true) {
+  if (base == null || cur == null || base === 0) return null;
+  let p = ((cur - base) / base) * 100;
+  return minimize ? -p : p; // positive = better
+}
+function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+
+async function load() {
+  let s;
+  try {
+    const r = await fetch("./status.json?_=" + Date.now());
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    s = await r.json();
+    document.getElementById("error").innerHTML = "";
+  } catch (e) {
+    document.getElementById("error").innerHTML =
+      '<div class="panel err">No status.json yet — start a run with <code>node autoresearch/harness.mjs run</code>, or serve this page with <code>npm run autoresearch:dashboard</code>. (' + e.message + ')</div>';
+    return;
+  }
+  render(s);
+}
+
+function render(s) {
+  document.getElementById("runid").textContent = s.runId || "";
+  document.getElementById("objective").textContent =
+    (s.objective ? s.objective.title + " — minimize " + s.objective.primaryMetric : "");
+  const sb = document.getElementById("state");
+  sb.textContent = (s.state || "").toUpperCase();
+  sb.style.borderColor = s.state === "done" ? "var(--good)" : s.state === "failed" || s.state === "killed" ? "var(--bad)" : "var(--accent)";
+
+  // phases
+  const ph = document.getElementById("phases"); ph.innerHTML = "";
+  for (const p of PHASE_ORDER) {
+    const info = (s.phases && s.phases[p]) || { state: "pending", title: p };
+    const d = el("div", "phase");
+    d.appendChild(el("div", "p", '<span class="dot s-' + info.state + '"></span>' + p));
+    d.appendChild(el("div", "t", info.title || ""));
+    d.appendChild(el("div", "sub", info.state));
+    ph.appendChild(d);
+  }
+
+  // baseline metrics
+  const bl = document.getElementById("baseline"); bl.innerHTML = "";
+  const bm = s.baseline && s.baseline.metrics;
+  if (!bm) bl.appendChild(el("div", "muted", "Baseline not measured yet."));
+  else for (const id of Object.keys(METRIC_LABELS)) {
+    const k = el("div", "kpi panel");
+    k.appendChild(el("div", "label", METRIC_LABELS[id]));
+    k.appendChild(el("div", "val", fmt(id, bm[id])));
+    bl.appendChild(k);
+  }
+
+  // leaderboard
+  const lb = document.getElementById("leaderboard"); lb.innerHTML = "";
+  const exps = s.experiments || [];
+  if (!exps.length) lb.appendChild(el("div", "muted", "No experiments run yet."));
+  else {
+    const rank = (s.promotion && s.promotion.ranking) || [];
+    const rankById = Object.fromEntries(rank.map(r => [r.id, r]));
+    const t = el("table");
+    t.innerHTML = "<thead><tr><th>Experiment</th><th class='num'>Δ max chunk (primary)</th><th class='num'>Δ total gzip</th><th>Build</th><th>Gates (vs base)</th><th>Eligible</th></tr></thead>";
+    const tb = el("tbody");
+    for (const e of exps) {
+      const r = el("tr");
+      const win = s.winner && s.winner.id === e.id;
+      if (win) r.className = "win";
+      const dTotal = bm && e.metrics ? pct(bm.totalGzipBytes, e.metrics.totalGzipBytes) : null;
+      const dChunk = bm && e.metrics ? pct(bm.maxChunkGzipBytes, e.metrics.maxChunkGzipBytes) : null;
+      const g = e.gates;
+      const rr = rankById[e.id];
+      const eligible = rr ? rr.eligible : null;
+      let gateCell = "—";
+      if (g) {
+        if (rr && rr.newGateFailures && rr.newGateFailures.length)
+          gateCell = '<span class="pill red">regressed: ' + rr.newGateFailures.join(",") + '</span>';
+        else if (g.allOk) gateCell = '<span class="pill green">green</span>';
+        else gateCell = '<span class="pill green">no regress</span> <span class="muted" style="font-size:11px">(base already red)</span>';
+      }
+      r.appendChild(el("td", null, "<code>" + e.id + "</code>" + (win ? ' <span class="pill green">WINNER</span>' : "")));
+      r.appendChild(el("td", "num " + (dChunk>0?"good":dChunk<0?"bad":""), dChunk==null?"—":(dChunk>0?"+":"")+dChunk.toFixed(2)+"%"));
+      r.appendChild(el("td", "num " + (dTotal>0?"good":dTotal<0?"bad":""), dTotal==null?"—":(dTotal>0?"+":"")+dTotal.toFixed(2)+"%"));
+      r.appendChild(el("td", null, e.buildOk==null?"—":e.buildOk?'<span class="pill green">ok</span>':'<span class="pill red">fail</span>'));
+      r.appendChild(el("td", null, gateCell));
+      r.appendChild(el("td", null, eligible==null?"—":eligible?'<span class="pill green">yes</span>':'<span class="pill red">no</span>'));
+      tb.appendChild(r);
+      if (rankById[e.id] && rankById[e.id].reasons && rankById[e.id].reasons.length) {
+        const rr = el("tr"); const td = el("td", "reasons"); td.colSpan = 6;
+        td.textContent = "↳ " + rankById[e.id].reasons.join(" · "); rr.appendChild(td); tb.appendChild(rr);
+      }
+    }
+    t.appendChild(tb); lb.appendChild(t);
+  }
+
+  // promotion
+  const pr = document.getElementById("promotion");
+  const p = s.promotion;
+  if (!p) pr.innerHTML = '<span class="muted">Not reached yet.</span>';
+  else if (p.promoted) pr.innerHTML =
+    '<div><span class="pill green">PROMOTED</span> <code>' + p.experimentId + '</code> · ' +
+    p.primaryImprovementPct.toFixed(2) + '% better · commit <code>' + (p.commitSha||"").slice(0,8) + '</code> on <code>' + p.integrationBranch + '</code></div>' +
+    '<div class="sub" style="margin-top:6px">Draft PR planned: <code>' + p.draftPrPlan.head + '</code> → <code>' + p.draftPrPlan.base + '</code>. Direct main merge is disabled by config — the PR is the human merge step.</div>';
+  else pr.innerHTML = '<span class="pill">NO PROMOTION</span> <span class="muted">' + (p.reason || (p.dryRun ? "dry run (would promote " + p.wouldPromote + ")" : "")) + '</span>';
+
+  // log
+  const lg = document.getElementById("log"); lg.innerHTML = "";
+  for (const ev of (s.events || []).slice(-60).reverse()) {
+    lg.appendChild(el("div", null, ev.t.slice(11,19) + "  " + ev.msg));
+  }
+}
+
+load();
+setInterval(load, 4000);
+</script>
+</body>
+</html>

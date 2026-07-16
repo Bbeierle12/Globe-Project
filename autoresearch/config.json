@@ -1,0 +1,74 @@
+{
+  "$schema": "./schema/config.schema.json",
+  "objective": {
+    "id": "cold-load-footprint",
+    "title": "Minimize cold-load footprint",
+    "description": "Reduce the bytes on the cold-load critical path before the globe is interactive. Primary lever: the LARGEST single gzipped chunk — chunks download in parallel, so the biggest one gates time-to-interactive, and it is also the cache-bust surface. Guardrails keep total bytes, startup data payload, and build time from regressing.",
+    "primaryMetric": "maxChunkGzipBytes",
+    "direction": "minimize"
+  },
+  "metrics": {
+    "maxChunkGzipBytes": {
+      "label": "Largest chunk (gzip)",
+      "unit": "bytes",
+      "direction": "minimize",
+      "role": "primary",
+      "source": "build"
+    },
+    "totalGzipBytes": {
+      "label": "Total bundle (gzip)",
+      "unit": "bytes",
+      "direction": "minimize",
+      "role": "guardrail",
+      "source": "build",
+      "regressionTolerancePct": 2.0
+    },
+    "startupFetchBytes": {
+      "label": "Startup data payload",
+      "unit": "bytes",
+      "direction": "minimize",
+      "role": "guardrail",
+      "source": "startupFootprint",
+      "regressionTolerancePct": 0.0
+    },
+    "buildMs": {
+      "label": "Production build time",
+      "unit": "ms",
+      "direction": "minimize",
+      "role": "guardrail",
+      "source": "build",
+      "regressionTolerancePct": 50.0
+    }
+  },
+  "startupAssets": [
+    {
+      "id": "cities",
+      "path": "public/data/cities.geojson",
+      "note": "Fetched by cityLayer at startup before first interaction."
+    }
+  ],
+  "gates": {
+    "lint": { "cmd": ["npm", "run", "lint"], "required": true },
+    "coverage": { "cmd": ["npm", "run", "test:coverage"], "required": true, "note": "Runs the full vitest suite AND enforces coverage thresholds (statements 60 / branches 50 / functions 60 / lines 60), so it subsumes the plain unit gate." },
+    "build": { "cmd": ["npm", "run", "build"], "required": true }
+  },
+  "promotion": {
+    "minImprovementPct": 0.5,
+    "integrationBranch": "claude/globe-autoresearch-loop-xoazcv",
+    "openDraftPr": true,
+    "allowDirectMainMerge": false,
+    "mainMergeEnvOverride": "GLOBE_AUTORESEARCH_ALLOW_MAIN",
+    "note": "T4 promotes the winning experiment onto the integration branch and opens a DRAFT PR toward main. Direct/silent merge into main is DISABLED. A human review + merge of that PR is the real merge-to-main step. Set allowDirectMainMerge=true AND the override env var to change this — intentionally left off."
+  },
+  "execution": {
+    "maxParallelExperiments": 2,
+    "experimentTimeoutMs": 1200000,
+    "useWorktrees": true,
+    "killFile": "autoresearch/.work/KILL",
+    "statusFile": "autoresearch/status.json"
+  },
+  "experiments": [
+    "exp-001-cesium-manual-chunk",
+    "exp-002-build-minify-tuning"
+  ]
+}

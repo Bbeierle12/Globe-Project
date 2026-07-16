@@ -11,7 +11,13 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "test:e2e": "npx playwright test --config e2e/playwright.config.js"
+    "test:e2e": "npx playwright test --config e2e/playwright.config.js",
+    "autoresearch": "node autoresearch/harness.mjs run",
+    "autoresearch:status": "node autoresearch/harness.mjs status",
+    "autoresearch:kill-test": "node autoresearch/kill-test.mjs",
+    "autoresearch:kill": "node autoresearch/harness.mjs kill",
+    "autoresearch:reset": "node autoresearch/harness.mjs reset",
+    "autoresearch:dashboard": "node autoresearch/dashboard/serve.mjs"
   },
   "dependencies": {
     "cesium": "^1.138.0",

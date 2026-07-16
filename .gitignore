@@ -32,6 +32,11 @@ e2e/playwright-report/
 target/
 .vercel
 
+# Autoresearch loop runtime artifacts (harness state is machine-generated)
+autoresearch/.work/
+autoresearch/status.json
+autoresearch/dashboard/status.json
+
 # O3DE
 o3de/GlobeProject/user/
 o3de/GlobeProject/build/
